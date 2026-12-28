@@ -1,0 +1,164 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "J block",
+        "distanceMeters": 81.01,
+        "durationSeconds": 174,
+        "startedAt": "2026-12-28T08:28:14.340Z",
+        "endedAt": "2026-12-28T08:31:08.345Z"
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            76.959508,
+            10.9371657
+          ],
+          [
+            76.9594955,
+            10.9372128
+          ],
+          [
+            76.9595075,
+            10.9372613
+          ],
+          [
+            76.9595442,
+            10.9372889
+          ],
+          [
+            76.9595774,
+            10.937328
+          ],
+          [
+            76.959624,
+            10.9373428
+          ],
+          [
+            76.9596378,
+            10.9372978
+          ],
+          [
+            76.9595886,
+            10.9372913
+          ],
+          [
+            76.9595461,
+            10.9372651
+          ],
+          [
+            76.9595662,
+            10.9372193
+          ],
+          [
+            76.9596128,
+            10.9372121
+          ],
+          [
+            76.9595707,
+            10.9371838
+          ],
+          [
+            76.9595304,
+            10.9371525
+          ],
+          [
+            76.9595727,
+            10.9371289
+          ],
+          [
+            76.9596226,
+            10.9371353
+          ],
+          [
+            76.959579,
+            10.9371563
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "kind": "stop",
+        "order": 1,
+        "name": "J Block",
+        "timestamp": "2026-12-28T08:28:18Z"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          76.959508,
+          10.9371657
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "kind": "stop",
+        "order": 2,
+        "name": "J Block Ground Floor Stairs",
+        "timestamp": "2026-12-28T08:28:44Z"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          76.959624,
+          10.9373428
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "kind": "stop",
+        "order": 3,
+        "name": "J Block First Floor",
+        "timestamp": "2026-12-28T08:29:46Z"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          76.9595886,
+          10.9372913
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "kind": "stop",
+        "order": 4,
+        "name": "J Block Second Floor",
+        "timestamp": "2026-12-28T08:30:22Z"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          76.9595707,
+          10.9371838
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "kind": "stop",
+        "order": 5,
+        "name": "J Block Third Floor",
+        "timestamp": "2026-12-28T08:30:53Z"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          76.959579,
+          10.9371563
+        ]
+      }
+    }
+  ]
+}

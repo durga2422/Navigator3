@@ -1,0 +1,13 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SKASC QR codes</title>
+<script src="theme.js"></script><link rel="stylesheet" href="style.css"><style>img{background:#fff}body{font:16px system-ui;margin:1rem}div{display:inline-block;width:11rem;margin:.5rem;text-align:center;break-inside:avoid}img{width:100%}</style>
+<h1>QR codes for recorded places</h1><p>Print and fix each code at the place it names. Scanning it sets the start point, block and floor.</p><div id="q"></div>
+<script>
+fetch('/api/places').then(r => r.json()).then(d => {
+  for (const p of d.filter(p => p.node !== null && p.id !== 'start')) {
+    const el = document.createElement('div'), img = new Image(), cap = document.createElement('small');
+    img.src = '/api/qr/' + encodeURIComponent(p.id); img.loading = 'lazy'; img.alt = 'QR for ' + p.name;
+    cap.textContent = `${p.name}${p.block ? ' (' + p.block + ', floor ' + p.floor + ')' : ''} [${p.id}]`;
+    el.append(img, cap); document.getElementById('q').append(el);
+  }
+});
+</script>

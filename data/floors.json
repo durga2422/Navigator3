@@ -1,0 +1,8 @@
+{
+  "J block data set.geojson": {
+    "block": "J",
+    "stairId": "J-S1",
+    "rename": { "J Block": "J Block Entrance" },
+    "stairEntryVertex": { "0": null, "1": null, "2": null }
+  }
+}

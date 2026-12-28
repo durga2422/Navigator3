@@ -1,0 +1,288 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#2563EB">
+<title>SKASC Navigator</title>
+<script src="theme.js"></script>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="stylesheet" href="style.css">
+<header><img src="img/logo.svg" alt="" width="40" height="40"><div><b>SKASC Navigator</b><small>Sri Krishna Arts and Science College</small></div><button id="theme" class="icon" aria-label="Toggle light or dark theme"></button></header>
+<main>
+<section class="card">
+<h1>Where do you want to go?</h1>
+<div id="info"></div>
+<label for="from">Starting location</label><select id="from"><option value="gps">My GPS location</option></select>
+<label for="search">Destination</label>
+<input id="search" role="combobox" aria-expanded="false" aria-controls="list" aria-autocomplete="list" autocomplete="off" placeholder="&#128269; Search block, department or room">
+<ul id="list" role="listbox" hidden></ul>
+<button id="go">Show route</button>
+<div class="row"><button id="scan" class="soft">&#128247; Scan QR</button><button id="locate" class="soft mint">&#128205; Live location</button></div>
+<div id="scanner" hidden><video id="video" playsinline muted></video><button id="scanStop" class="soft">Close scanner</button></div>
+<div id="status" aria-live="polite">Finding your location...</div>
+</section>
+<section class="mapwrap"><div id="map"></div><label id="floorBox" hidden>Floor <select id="floorSel"></select></label></section>
+<section class="card nav">
+<div id="guide" aria-live="assertive" hidden></div>
+<button id="next" hidden></button>
+<div class="row"><button id="nav" disabled>Start navigation</button><button id="stop" class="soft" disabled>Stop navigation</button></div>
+<div class="row"><button id="repeat" class="soft">&#128257; Repeat instruction</button><label class="check"><input type="checkbox" id="voice" checked> Voice on</label></div>
+<div class="row"><label>Language<select id="lang"><option value="en">English</option><option value="ta">&#2980;&#2990;&#3007;&#2996;&#3021; (Tamil)</option></select></label><label>Voice speed <output id="rateOut">1.0</output><input type="range" id="rate" min="0.6" max="1.5" step="0.1" value="1"></label></div>
+<div id="voiceNote" hidden></div>
+<div id="out" aria-live="polite"></div><img id="photo" hidden alt="">
+</section>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
+<script src="voice.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const CAMPUS = [10.9376, 76.9592], OFF_ROUTE_M = 30, ARRIVED_M = 15, WEAK_GPS_M = 50;
+const map = L.map('map').setView(CAMPUS, 18);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 23, maxNativeZoom: 19, attribution: '&copy; OpenStreetMap contributors' }).addTo(map);
+const layer = L.layerGroup().addTo(map);
+setTimeout(() => map.invalidateSize(), 300); addEventListener('resize', () => map.invalidateSize());
+let places = [], selected = null, shown = [], active = -1;
+let me = null, dot, ring, route = null, nav = false, offCount = 0, lastRecalc = 0, wake = null, centred = false;
+const status = (t, bad) => { $('status').textContent = t; $('status').className = bad ? 'bad' : ''; };
+
+let step = 0, showFloorFn = null;
+$('floorSel').onchange = e => showFloorFn?.(+e.target.value);
+
+// ---- destination picker: state lives in `selected` ----
+const floorLabel = f => ['Ground floor', 'First floor', 'Second floor', 'Third floor'][f] || `Floor ${f}`;
+const placeLabel = p => p.name + (p.floor != null ? ` (${floorLabel(p.floor)})` : "");
+const clean = s => s.toLowerCase().replace(/\s+/g, ' ').trim();
+function filter() {
+  const q = clean($('search').value);
+  shown = places.filter(p => p.id !== 'start' && clean(p.name).includes(q))
+    .sort((a, b) => (b.node !== null) - (a.node !== null)).slice(0, 60);
+  active = -1; render();
+}
+function render() {
+  $('list').replaceChildren(...shown.map((p, i) => {
+    const li = document.createElement('li');
+    li.role = 'option'; li.dataset.i = i; li.id = 'opt' + i;
+    li.setAttribute('aria-selected', i === active);
+    li.textContent = placeLabel(p);
+    if (p.node === null) { const s = document.createElement('small'); s.textContent = ' (route not recorded)'; li.append(s); }
+    return li;
+  }));
+  const open = shown.length > 0 && document.activeElement === $('search');
+  $('list').hidden = !open; $('search').setAttribute('aria-expanded', open);
+  if (active >= 0) { $('search').setAttribute('aria-activedescendant', 'opt' + active); $('opt' + active).scrollIntoView({ block: 'nearest' }); }
+}
+function choose(p) { selected = p; $('search').value = placeLabel(p); $('list').hidden = true; $('search').setAttribute('aria-expanded', false); }
+$('search').addEventListener('input', () => { selected = null; filter(); });
+$('search').addEventListener('focus', filter);
+$('search').addEventListener('blur', () => setTimeout(() => $('list').hidden = true, 150));
+$('search').addEventListener('keydown', e => {
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault(); if ($('list').hidden) filter(); if (!shown.length) return;
+    active = (active + (e.key === 'ArrowDown' ? 1 : -1) + shown.length) % shown.length; render();
+  } else if (e.key === 'Enter') {
+    e.preventDefault(); if (active >= 0) choose(shown[active]); else if (shown.length === 1) choose(shown[0]); else $('go').click();
+  } else if (e.key === 'Escape') $('list').hidden = true;
+});
+$('list').addEventListener('mousedown', e => e.preventDefault()); // keep focus so the click lands
+$('list').addEventListener('click', e => { const li = e.target.closest('li'); if (li) choose(shown[+li.dataset.i]); });
+
+
+fetch('/api/places').then(r => r.json()).then(d => {
+  const seen = new Set();
+  places = d.filter(p => !seen.has(p.id) && seen.add(p.id));
+  for (const p of places) if (p.node !== null) $('from').add(new Option(placeLabel(p), p.id));
+  const start = new URLSearchParams(location.search).get('start');
+  const here = places.find(p => p.id === start && p.node !== null);
+  $('from').value = here ? start : 'gps';
+  if (here) { $('info').textContent = `You are at ${placeLabel(here)}. Where do you want to go?`; $('search').focus(); }
+});
+
+// ---- live GPS ----
+if (!navigator.geolocation) status('This browser has no GPS support. Choose a starting point from the list.', true);
+else {
+  if (!isSecureContext) status('GPS needs a secure (https) address on phones. Open the https link, or choose a starting point.', true);
+  navigator.geolocation.watchPosition(onFix, onGpsError, { enableHighAccuracy: true, maximumAge: 2000, timeout: 20000 });
+}
+function onGpsError(e) {
+  const msg = { 1: 'Location permission was denied. Allow location for this site in your browser settings, then reload.',
+    2: 'Your location is unavailable. Turn on GPS or Location in your phone settings.',
+    3: 'Finding your location is taking too long. Move to open sky and wait.' }[e.code] || 'Could not read your location.';
+  status(msg + ' You can still pick a starting point from the list.', true);
+}
+function onFix(g) {
+  me = { lat: g.coords.latitude, lon: g.coords.longitude, acc: g.coords.accuracy };
+  const at = [me.lat, me.lon];
+  if (!dot) {
+    dot = L.circleMarker(at, { radius: 8, color: '#fff', weight: 3, fillColor: '#1a73e8', fillOpacity: 1 }).addTo(map).bindTooltip('You are here');
+    ring = L.circle(at, { radius: me.acc, color: '#1a73e8', weight: 1, fillOpacity: .12 }).addTo(map);
+  } else { dot.setLatLng(at); ring.setLatLng(at).setRadius(me.acc); }
+  const away = L.latLng(at).distanceTo(CAMPUS);
+  status(away > 3000 ? 'You appear to be away from the campus.' : `Location found (accuracy about ${Math.round(me.acc)} m)`, away > 3000);
+  if (!centred && !route && away < 3000) { map.setView(at, 19); centred = true; }
+  if (nav && route) track();
+}
+
+// ---- routing ----
+async function fetchRoute(fromGps) {
+  const q = new URLSearchParams({ to: selected.id });
+  if (fromGps) { q.set('lat', me.lat); q.set('lon', me.lon); } else q.set('from', $('from').value);
+  const r = await fetch('/api/route?' + q), d = await r.json();
+  if (!r.ok) throw new Error(d.error);
+  return d;
+}
+function drawRoute(d) {
+  layer.clearLayers();
+  const line = d.path.map(p => [p.lat, p.lon]);
+  const ll = line.map(p => L.latLng(p));
+  route = { d, line, ll, i: 0 };
+  step = 0;
+  const floors = [...new Set(d.path.map(p => p.floor ?? 0))];
+  const poly = L.polyline(line, {opacity:0});
+  const end = L.marker(line.at(-1));
+  function showFloor(f) {
+    layer.clearLayers();
+    const runs = []; let run = [];
+    d.path.forEach(p => { if ((p.floor ?? 0) === f) run.push([p.lat,p.lon]); else if(run.length) {runs.push(run);run=[];} });
+    if(run.length) runs.push(run);
+    for(const points of runs) {
+      L.polyline(points,{color:'#fff',weight:12}).addTo(layer);
+      L.polyline(points,{color:'#1769ed',weight:7,opacity:1}).addTo(layer);
+      if(points.length===1) L.circleMarker(points[0],{radius:7,color:'#1769ed'}).addTo(layer);
+    }
+    if((d.path[0].floor ?? 0)===f) L.circleMarker(line[0],{radius:8,color:'#fff',fillColor:'#168044',fillOpacity:1}).bindPopup('Start').addTo(layer);
+    if((d.path.at(-1).floor ?? 0)===f) end.bindPopup(d.destination.name).addTo(layer);
+    d.steps.forEach(t => {
+      if (!t.transition || (t.floor !== f && t.toFloor !== f)) return;
+      const at = t.floor === f ? t.at : (p => [p.lat, p.lon])(d.path[t.i + 1]);
+      L.marker(at, { icon: L.divIcon({ className: 'stair', html: '&#129692;', iconSize: [28, 28] }) }).bindPopup(() => phrase(t)).addTo(layer);
+    });
+    $('floorSel').value = f;
+    map.invalidateSize(); map.fitBounds(L.latLngBounds(runs.flat()),{padding:[35,35],maxZoom:21});
+  }
+  $('floorSel').replaceChildren(...[...floors].sort().map(f => new Option(floorLabel(f), f))); $('floorBox').hidden = false;
+  showFloorFn = showFloor; info(floors[0]);
+  showFloor(floors[0]);
+  $('out').innerHTML = `<h2>${d.metres} m, about ${d.minutes} min</h2><ol></ol>`;
+  d.steps.forEach(s => { const li = document.createElement('li'); li.textContent = phrase(s); li.onclick = () => { showFloor(s.floor ?? 0); map.flyTo(s.at, 21); }; $('out').querySelector('ol').append(li); });
+  if (d.destination.image) { $('photo').src = d.destination.image; $('photo').alt = d.destination.name; $('photo').hidden = false; } else $('photo').hidden = true;
+  $('nav').disabled = false; $('nav').textContent = 'Start navigation';
+  return { poly, end };
+}
+function nearest(p, ll = route.ll) {
+  let i = 0, best = Infinity;
+  ll.forEach((q, k) => { const d = p.distanceTo(q); if (d < best) { best = d; i = k; } });
+  return { i, off: best };
+}
+const along = (a, b) => { let s = 0; for (let k = a; k < b; k++) s += route.ll[k].distanceTo(route.ll[k + 1]); return s; };
+
+$('go').onclick = async () => {
+  const tell = t => $('out').textContent = t;
+  layer.clearLayers(); $('floorBox').hidden = true; $('next').hidden = true; $('info').textContent = ''; $('photo').hidden = true; route = null; $('nav').disabled = true; stopNav();
+  const target = selected || places.find(p => clean(p.name) === clean($('search').value));
+  if (!target) return tell('Choose a destination from the list first.');
+  selected = target;
+  const gps = $('from').value === 'gps';
+  if (gps && !me) return tell('Still waiting for your location. Allow location access, or choose a starting point.');
+  tell('Finding your route...');
+  try {
+    const { poly, end } = drawRoute(await fetchRoute(gps));
+    map.invalidateSize();
+  } catch (e) { tell(e.message === 'Failed to fetch' ? 'Could not reach the server. Is it still running?' : e.message); }
+};
+
+// ---- live navigation: GPS drives ground-floor steps; floors change only when the user confirms ----
+const ground = () => (route.d.steps[step].floor ?? 0) === 0;
+function info(f) { $('info').textContent = `Current floor: ${floorLabel(f)}. Destination: ${route.d.destination.name}, ${floorLabel(route.d.path.at(-1).floor ?? 0).toLowerCase()}.`; }
+function render2(prefix = '') {
+  const s = route.d.steps[step], last = route.ll.length - 1;
+  const left = along(Math.max(route.i, s.i), last), note = `${Math.round(left)} m left, about ${Math.max(1, Math.ceil(left / 70))} min`;
+  $('guide').hidden = false; $('guide').textContent = prefix + phrase(s); $('guide').dataset.sub = note;
+  $('next').hidden = step === route.d.steps.length - 1;
+  $('next').textContent = s.transition ? confirmText(s.toFloor) : nextText();
+}
+function goStep(n, quiet) {
+  step = n; const s = route.d.steps[n];
+  route.i = Math.max(route.i, s.i); if (s.transition === undefined) showFloorFn(s.floor ?? 0);
+  info(s.floor ?? 0); render2(); if (!quiet) speak(phrase(s));
+}
+$('next').onclick = () => {
+  const s = route.d.steps[step];
+  if (s.transition) { route.i = s.i + 1; route.onRoute = false; }
+  goStep(step + 1);
+};
+function startNav(quiet) {
+  nav = true; offCount = 0; route.onRoute = false; route.warned = new Set();
+  $('nav').disabled = true; $('stop').disabled = false;
+  navigator.wakeLock?.request('screen').then(w => wake = w).catch(() => {});
+  goStep(0, quiet); if (me && ground()) track();
+}
+$('nav').onclick = () => route && startNav(); // speaks inside the tap, which iOS requires
+function stopNav() {
+  nav = false; $('nav').disabled = !route; $('stop').disabled = true; $('guide').hidden = true; $('next').hidden = true;
+  window.speechSynthesis?.cancel(); wake?.release?.().catch(() => {}); wake = null;
+}
+$('stop').onclick = stopNav;
+$('repeat').onclick = () => { if (route) speak(phrase(route.d.steps[step])); };
+function relang() {
+  if (!route) return;
+  [...$('out').querySelectorAll('li')].forEach((li, n) => li.textContent = phrase(route.d.steps[n]));
+  if (nav) { render2(); speak(phrase(route.d.steps[step])); }
+}
+initVoice(relang);
+$('locate').onclick = () => me ? map.flyTo([me.lat, me.lon], 20) : status('Location is not available yet. Allow location access, or choose a starting point.', true);
+
+async function track() {
+  if (!ground()) return; // indoor floors are manual
+  if (me.acc > 35) { render2(say('weak') + ' '); if (!route.warned.has('weak')) { route.warned.add('weak'); speak(say('weak')); } return; }
+  const p = L.latLng(me.lat, me.lon), steps = route.d.steps;
+  // search only this floor's stretch, from the last position onwards
+  let end = route.i; while (end + 1 < route.ll.length && (route.d.path[end + 1].floor ?? 0) === 0) end++;
+  let i = route.i, off = Infinity;
+  for (let k = Math.max(0, route.i - 2); k <= end; k++) { const d = p.distanceTo(route.ll[k]); if (d < off) { off = d; i = k; } }
+  if (off > Math.max(20, me.acc * 1.5)) {
+    if (!route.onRoute && $('from').value !== 'gps') return;
+    if (++offCount < 3 || Date.now() - lastRecalc < 10000) return;
+    lastRecalc = Date.now(); guide(say('off')); speak(say('off'));
+    try { const d = await fetchRoute(true); if (!nav) return; $('from').value = 'gps'; drawRoute(d); startNav(true); route.onRoute = true; speak(say('updated') + ' ' + phrase(d.steps[0])); }
+    catch (e) { guide(e.message); }
+    return;
+  }
+  offCount = 0; route.onRoute = true; route.i = Math.max(route.i, i);
+  map.panTo(p);
+  const n = step + 1, next = steps[n];
+  if (next && (next.floor ?? 0) === 0) {
+    const d = p.distanceTo(next.at), near = Math.max(7, Math.min(me.acc, 12));
+    if (d <= near || route.i > next.i) return goStep(n);
+    if (d <= 25 && !route.warned.has(n)) { route.warned.add(n); speak(soon(next, Math.max(5, Math.round(d / 5) * 5))); }
+  }
+  render2();
+}
+function guide(t) { $('guide').hidden = false; $('guide').textContent = t; $('guide').dataset.sub = ''; }
+
+// ---- QR scanner (camera) ----
+let stream = null;
+function stopScan() { stream?.getTracks().forEach(t => t.stop()); stream = null; $('scanner').hidden = true; }
+$('scanStop').onclick = stopScan;
+$('scan').onclick = async () => {
+  if (!navigator.mediaDevices?.getUserMedia || !window.jsQR) return status('QR scanning is not available here. Use your phone camera app instead.', true);
+  try { stopScan(); stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } }); }
+  catch { return status('Camera permission was denied. Use your phone camera app, or choose a starting point.', true); }
+  const v = $('video'), c = document.createElement('canvas'), x = c.getContext('2d', { willReadFrequently: true });
+  $('scanner').hidden = false; v.srcObject = stream; await v.play();
+  (function frame() {
+    if (!stream) return;
+    if (v.videoWidth) {
+      c.width = v.videoWidth; c.height = v.videoHeight; x.drawImage(v, 0, 0);
+      const hit = jsQR(x.getImageData(0, 0, c.width, c.height).data, c.width, c.height);
+      let id = null; try { id = hit && new URL(hit.data).searchParams.get('start'); } catch {}
+      const here = places.find(p => p.id === id && p.node !== null);
+      if (here) { // only the place id is used; the scanned address is never opened
+        stopScan(); stopNav();
+        if (![...$('from').options].some(o => o.value === id)) $('from').add(new Option(placeLabel(here), id));
+        $('from').value = id; $('info').textContent = `You are at ${placeLabel(here)}${here.block ? ', block ' + here.block : ''}. Where do you want to go?`;
+        return $('search').focus();
+      }
+    }
+    requestAnimationFrame(frame);
+  })();
+};
+</script>
